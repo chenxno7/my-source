@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>红头的心情曲线</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #F4F5F6;
+    color: #2B2B2B;
+    -webkit-font-smoothing: antialiased;
+    padding: 0 0 40px;
+  }
+  .app { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+
+  header { padding: 26px 0 18px; }
+  h1 { font-size: 27px; font-weight: 600; letter-spacing: .5px; }
+  .lead { margin-top: 8px; font-size: 15px; line-height: 1.7; color: #5A5A5A; }
+
+  .progress {
+    position: sticky; top: 0; z-index: 10;
+    background: #F4F5F6; border-bottom: 1px solid #E3E5E7;
+    padding: 10px 0 12px; margin-bottom: 16px;
+    display: flex; align-items: center; gap: 14px;
+  }
+  .progress span { font-size: 14px; color: #5A5A5A; white-space: nowrap; }
+  .bar { flex: 1; height: 6px; background: #E3E5E7; border-radius: 3px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: #B03A2E; transition: width .25s; }
+
+  .cards { display: flex; flex-direction: column; gap: 12px; }
+  .card {
+    background: #FFFFFF; border: 1px solid #E3E5E7; border-radius: 10px;
+    padding: 16px 18px 14px;
+  }
+  .card .num {
+    display: inline-block; font-size: 14px; font-weight: 600; color: #8A8A8A;
+    margin-bottom: 6px;
+  }
+  .card .context { font-size: 14px; line-height: 1.7; color: #6B6B6B; }
+  .card .line {
+    font-size: 21px; font-weight: 600; line-height: 1.95; color: #1F1F1F;
+    margin: 8px 0 12px;
+  }
+  /* 提示语：同字号，只用灰字区分"这不是红头说的话"（不做成小字，不加高光） */
+  .card .line .cue { color: #8A8A8A; font-weight: 500; }
+  /* 点完心情后：提示语变黑（与正文一样），标点与提示词变红 */
+  .card .line .cue.on { color: #1F1F1F; }
+  .card .line .m { transition: color .2s ease; }
+  .card .line .m.hot { color: #B03A2E; font-weight: 700; }
+  .opts { display: flex; flex-wrap: wrap; gap: 10px; }
+  .opt {
+    flex: 1 1 0; min-width: 130px; min-height: 50px;
+    padding: 8px 10px;
+    display: flex; align-items: center; justify-content: center;
+    background: #FFFFFF; border: 1px solid #D5D8DB; border-radius: 8px;
+    font-family: inherit; font-size: 16px; color: #2B2B2B;
+    cursor: pointer; transition: .15s; touch-action: manipulation;
+  }
+  .opt:hover { border-color: #B03A2E; }
+  .opt.on { background: #FBEDEA; border-color: #B03A2E; color: #8E2B21; font-weight: 600; }
+  .reveal { display: none; margin-top: 2px; font-size: 14px; line-height: 1.8; color: #8E2B21; }
+  .reveal.on { display: block; }
+  .hints { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+  .hint {
+    flex: 1 1 260px; min-width: 0;
+    display: flex; align-items: center; gap: 8px;
+    background: #F6F7F8; border-radius: 8px; padding: 7px 11px;
+    font-size: 13.5px; color: #4E4E4B; line-height: 1.5;
+  }
+  .hint i {
+    flex: none; font-style: normal; font-size: 12px; font-weight: 600;
+    color: #fff; border-radius: 4px; padding: 2.5px 7px; white-space: nowrap;
+  }
+  .hint i.hr { background: #B03A2E; }
+  .hint i.ha { background: #1D9E75; }
+
+  .main-btn {
+    display: block; width: 100%; margin: 22px auto 0;
+    min-height: 54px; border: none; border-radius: 10px;
+    background: #B03A2E; color: #fff;
+    font-family: inherit; font-size: 18px; font-weight: 600;
+    cursor: pointer; transition: .15s;
+  }
+  .main-btn:disabled { background: #C9CCCE; cursor: not-allowed; }
+  .main-btn:not(:disabled):hover { background: #962F25; }
+
+  .chart-wrap { display: none; margin-top: 26px; }
+  .chart-wrap.on { display: block; }
+  .chart-wrap h2 { font-size: 20px; font-weight: 600; margin-bottom: 14px; }
+  .chart-box {
+    background: #FFFFFF; border: 1px solid #E3E5E7; border-radius: 10px; padding: 10px;
+  }
+  #chart { width: 100%; height: auto; display: block; }
+  .chart-actions { display: flex; justify-content: center; gap: 12px; margin-top: 16px; }
+  .ghost-btn {
+    background: #FFFFFF; border: 1px solid #D5D8DB; border-radius: 8px;
+    padding: 11px 30px; font-family: inherit; font-size: 15px; color: #5A5A5A;
+    cursor: pointer;
+  }
+  .ghost-btn.on { border-color: #B03A2E; background: #FBEDEA; color: #8E2B21; font-weight: 600; }
+  .ghost-btn:hover { border-color: #B03A2E; color: #8E2B21; }
+  #quotes text { font-family: inherit; }
+
+  @media (max-width: 560px) {
+    .opt { flex: 1 1 100%; }
+    .card .line { font-size: 19px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <h1>红头的心情曲线</h1>
+    <p class="lead">读一读这句话，注意句中的<b>标点</b>和<b>提示语</b>，想一想红头当时的心情，选出最贴切的一个。<b>先和同桌商量，商量好了再点。</b></p>
+  </header>
+
+  <div class="progress">
+    <span id="progText">已完成 0 / 6</span>
+    <div class="bar"><i id="progBar"></i></div>
+  </div>
+
+  <div class="cards" id="cards"></div>
+
+  <button class="main-btn" id="btnShow" disabled>还有 6 句没选</button>
+
+  <section class="chart-wrap" id="chartWrap">
+    <h2>红头的心情曲线图</h2>
+    <div class="chart-box">
+      <svg viewBox="0 0 900 400" id="chart" xmlns="http://www.w3.org/2000/svg" aria-label="红头心情曲线">
+        <g stroke="#EDEFF1" stroke-width="1">
+          <line x1="90" y1="60"  x2="840" y2="60"/>
+          <line x1="90" y1="116" x2="840" y2="116"/>
+          <line x1="90" y1="172" x2="840" y2="172"/>
+          <line x1="90" y1="228" x2="840" y2="228"/>
+          <line x1="90" y1="284" x2="840" y2="284"/>
+        </g>
+        <line x1="90" y1="60" x2="90" y2="340" stroke="#B4B2A9" stroke-width="1.5"/>
+        <line x1="90" y1="340" x2="845" y2="340" stroke="#B4B2A9" stroke-width="1.5"/>
+        <text x="80" y="40" text-anchor="end" font-size="13" fill="#8A8A8A">心情好</text>
+        <text x="80" y="344" text-anchor="end" font-size="13" fill="#8A8A8A">心情低落</text>
+        <g font-size="14" font-weight="600" fill="#5A5A5A" text-anchor="middle">
+          <text x="90"  y="364">①</text>
+          <text x="235" y="364">②</text>
+          <text x="380" y="364">③</text>
+          <text x="525" y="364">④</text>
+          <text x="670" y="364">⑤</text>
+          <text x="815" y="364">⑥</text>
+        </g>
+        <polyline id="line" points="" fill="none" stroke="#B03A2E" stroke-width="3.5"
+                  stroke-linecap="round" stroke-linejoin="round"
+                  style="opacity:0; transition: opacity .6s ease"/>
+        <g id="dots"></g>
+        <g id="labels"></g>
+        <g id="quotes"></g>
+      </svg>
+    </div>
+    <div class="chart-actions">
+      <button class="ghost-btn" id="btnQuotes">显示红头说的话</button>
+      <button class="ghost-btn" id="btnReset">重新开始</button>
+    </div>
+  </section>
+
+</div>
+
+<script>
+  const X = [90, 235, 380, 525, 670, 815];
+  const Y0 = 340, K = 28;
+
+  const READ_HINT = {
+    '高兴':        '轻快，尾音上扬',
+    '平静':        '平平地说',
+    '得意':        '慢一点，带得意',
+    '着急':        '语速快，音调高',
+    '害怕':        '声音发紧，语速快',
+    '慌了神':      '断断续续，中间要停',
+    '埋怨':        '有点冲，又委屈',
+    '悲伤':        '低下来，带哭腔',
+    '灰心':        '有气无力，越说越低',
+    '悲哀':        '低、慢、无力',
+    '绝望':        '极低，一字一字挤',
+    '燃起希望':    '还是低，末尾抬一点',
+    '强撑着':      '气声轻，咬着牙说',
+    '稍微安心':    '松一点，声音不大',
+    '感激':        '先哽咽，再亮起来',
+    '后怕':        '高兴里带一点抖'
+  };
+
+  const ACT_HINT = {
+    '高兴':        '眉毛弯弯，轻轻蹦',
+    '平静':        '手掌平平摆一摆',
+    '得意':        '挺胸，下巴抬高',
+    '着急':        '双手向前伸',
+    '害怕':        '抱住肩膀，往里缩',
+    '慌了神':      '两手乱抓，左看右看',
+    '埋怨':        '一手叉腰，一手摊开',
+    '悲伤':        '擦擦眼角，垂下肩',
+    '灰心':        '头耷下来，手臂垂着',
+    '悲哀':        '头低下，身体往下缩',
+    '绝望':        '闭眼，轻轻摇头',
+    '燃起希望':    '抬起头，向前望',
+    '强撑着':      '咬紧牙，握拳在胸',
+    '稍微安心':    '拍胸口，长出一口气',
+    '感激':        '握住同桌的手',
+    '后怕':        '抱住自己抖，再拍胸口'
+  };
+
+  /* line：课文原句，提示语已并入句子（.cue），标点与提示词用 .m 包起来——
+     只放书上真有的提示语；点完心情才加 .hot 标红、.cue 转黑，学生先自己找 */
+  const SEGMENTS = [
+    {
+      context: '大黄牛低下头吃草，红头没来得及跳开，和草一起被卷进嘴里。',
+      line: '“救命啊<span class="m p">！</span>救命啊<span class="m p">！</span>”<span class="cue">红头<span class="m">拼命地</span>叫起来。</span>',
+      say: '“救命啊！救命啊！”',
+      options: [['害怕', 5.5], ['着急', 5]]
+    },
+    {
+      context: '红头困在牛嘴里，青头就在旁边。',
+      line: '“我被牛吃了<span class="m p">……</span>正在它的嘴里<span class="m p">……</span>救命啊<span class="m p">！</span>救命啊<span class="m p">！</span>”',
+      say: '“我被牛吃了……正在它的嘴里……救命啊！救命啊！”',
+      options: [['害怕', 4.5], ['着急', 4], ['慌了神', 3.5]]
+    },
+    {
+      context: '青头叫它躲过牛的牙齿。可红头已经和草一起进了牛肚子——',
+      line: '“那我马上就会死掉<span class="m p">。</span>”<span class="cue">红头<span class="m">哭起来</span>。</span>',
+      say: '“那我马上就会死掉。”',
+      options: [['悲伤', 3], ['灰心', 2.5], ['害怕', 4]]
+    },
+    {
+      context: '青头隔着肚皮安慰它，说牛有四个胃室。红头听了——',
+      line: '“可是你说这些对我有什么用呢<span class="m p">？</span>”<span class="cue">红头<span class="m">悲哀</span>地说。</span>',
+      say: '“可是你说这些对我有什么用呢？”',
+      options: [['悲哀', 2], ['绝望', 1], ['埋怨', 2.3]]
+    },
+    {
+      context: '青头说："你是勇敢的蟋蟀，你一定能出来的。"红头听了——',
+      line: '“谢谢你<span class="m p">！</span>”<span class="cue">红头的<span class="m">声音小得几乎听不见了</span>。它<span class="m">咬着牙</span>不让自己失去知觉。</span>',
+      say: '“谢谢你！”',
+      options: [['燃起希望', 6], ['强撑着', 1.5], ['感激', 4]]
+    },
+    {
+      context: '牛打了一个喷嚏，红头被喷了出来。它看见青头就在外面——',
+      /* 课本上这句提示语在话前面，照原样排 */
+      line: '<span class="cue">红头看见自己的朋友，<span class="m">高兴得流下了眼泪</span>：</span>“谢谢你<span class="m p">……</span>”',
+      say: '“谢谢你……”',
+      options: [['感激', 9.5], ['后怕', 7], ['高兴', 9.5]]
+    }
+  ];
+
+  const state = SEGMENTS.map(() => null);
+  const cardsBox = document.getElementById('cards');
+  const btnShow = document.getElementById('btnShow');
+  const progText = document.getElementById('progText');
+  const progBar = document.getElementById('progBar');
+  const chartWrap = document.getElementById('chartWrap');
+
+  function renderCards() {
+    cardsBox.innerHTML = '';
+    SEGMENTS.forEach((seg, i) => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML =
+        '<div class="num">第 ' + (i + 1) + ' 句</div>' +
+        '<p class="context">' + seg.context + '</p>' +
+        '<p class="line">' + seg.line + '</p>' +
+        '<div class="opts"></div>' +
+        '<p class="reveal"></p>';
+      const optsBox = card.querySelector('.opts');
+      seg.options.forEach(o => {
+        const emo = o[0];
+        const b = document.createElement('button');
+        b.className = 'opt';
+        b.type = 'button';
+        b.dataset.emo = emo;
+        b.textContent = emo;
+        b.addEventListener('click', () => choose(i, emo, card));
+        optsBox.appendChild(b);
+      });
+      cardsBox.appendChild(card);
+    });
+    refresh();
+  }
+
+  function choose(i, emo, card) {
+    card.querySelectorAll('.opt').forEach(b => b.classList.toggle('on', b.dataset.emo === emo));
+    const value = SEGMENTS[i].options.find(o => o[0] === emo)[1];
+    state[i] = { emo, value };
+    /* 学生先说、屏幕后标：点完心情，提示语转黑，句中的感叹号、省略号和提示词才变红 */
+    card.querySelectorAll('.line .cue').forEach(el => el.classList.add('on'));
+    card.querySelectorAll('.line .m').forEach(el => el.classList.add('hot'));
+    const r = card.querySelector('.reveal');
+    r.innerHTML =
+      '<div class="hints">' +
+        '<span class="hint"><i class="hr">朗读提醒</i>' + (READ_HINT[emo] || '') + '</span>' +
+        '<span class="hint"><i class="ha">动作提醒</i>' + (ACT_HINT[emo] || '') + '</span>' +
+      '</div>';
+    r.classList.add('on');
+    refresh();
+  }
+
+  function refresh() {
+    const done = state.filter(Boolean).length;
+    progText.textContent = '已完成 ' + done + ' / ' + SEGMENTS.length;
+    progBar.style.width = (done / SEGMENTS.length * 100) + '%';
+    if (done === SEGMENTS.length) {
+      btnShow.disabled = false;
+      btnShow.textContent = '生成心情曲线图';
+    } else {
+      btnShow.disabled = true;
+      btnShow.textContent = '还有 ' + (SEGMENTS.length - done) + ' 句没选';
+    }
+  }
+
+  btnShow.addEventListener('click', () => {
+    chartWrap.classList.add('on');
+    draw();
+    chartWrap.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  function draw() {
+    const ys = state.map(s => Y0 - (s.value / 10) * K * 10);
+    document.getElementById('line').setAttribute('points', X.map((x, i) => x + ',' + ys[i]).join(' '));
+
+    const dots = document.getElementById('dots');
+    const labels = document.getElementById('labels');
+    dots.innerHTML = ''; labels.innerHTML = '';
+
+    X.forEach((x, i) => {
+      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('cx', x); c.setAttribute('cy', ys[i]);
+      c.setAttribute('r', '7');
+      c.setAttribute('fill', '#B03A2E');
+      c.setAttribute('stroke', '#FFFFFF'); c.setAttribute('stroke-width', '2.5');
+      c.style.opacity = '0'; c.style.transition = 'opacity .3s ease';
+      dots.appendChild(c);
+      setTimeout(() => { c.style.opacity = '1'; }, 400 + i * 110);
+
+      const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      t.setAttribute('x', x);
+      t.setAttribute('y', ys[i] - 17);
+      t.setAttribute('text-anchor', 'middle');
+      t.setAttribute('font-size', '15');
+      t.setAttribute('font-weight', '600');
+      t.setAttribute('fill', '#8E2B21');
+      t.setAttribute('paint-order', 'stroke');
+      t.setAttribute('stroke', '#FFFFFF');
+      t.setAttribute('stroke-width', '6');
+      t.setAttribute('stroke-linejoin', 'round');
+      t.textContent = state[i].emo;
+      t.style.opacity = '0'; t.style.transition = 'opacity .3s ease';
+      labels.appendChild(t);
+      setTimeout(() => { t.style.opacity = '1'; }, 500 + i * 110);
+    });
+
+    setTimeout(() => { document.getElementById('line').style.opacity = '1'; }, 200);
+    if (quotesOn) { buildQuotes(); }
+  }
+
+  /* ---------- 引语开关：把红头的原话摆在每个心情点旁边 ---------- */
+  const NS = 'http://www.w3.org/2000/svg';
+  const btnQuotes = document.getElementById('btnQuotes');
+  const quotesG = document.getElementById('quotes');
+  let quotesOn = false;
+
+  function wrapText(s, n) {
+    const out = [];
+    for (let i = 0; i < s.length; i += n) { out.push(s.slice(i, i + n)); }
+    return out;
+  }
+
+  function buildQuotes() {
+    quotesG.innerHTML = '';
+    if (!quotesOn) { return; }
+    const ys = state.map(s => Y0 - (s.value / 10) * K * 10);
+    const fs = 11.5, lh = 15, padX = 7, padY = 5;
+
+    X.forEach((x, i) => {
+      const lines = wrapText(SEGMENTS[i].say, 10);
+      const w = Math.max.apply(null, lines.map(l => l.length)) * fs + padX * 2;
+      const h = lines.length * lh + padY * 2;
+
+      /* 奇偶交替放上下两侧，放不下自动换边，横向夹在画布内；上侧要给心情词留出位置 */
+      let above = (i % 2 === 0);
+      if (above && ys[i] - 32 - h < 4) { above = false; }
+      if (!above && ys[i] + 32 + h > 348) { above = true; }
+      const cx = Math.min(Math.max(x, w / 2 + 4), 896 - w / 2);
+      const top = above ? ys[i] - 32 - h : ys[i] + 32;
+
+      /* 连线：从点边缘到卡片 */
+      const lead = document.createElementNS(NS, 'line');
+      lead.setAttribute('x1', x);
+      lead.setAttribute('y1', ys[i] + (above ? -10 : 10));
+      lead.setAttribute('x2', x);
+      lead.setAttribute('y2', above ? top + h : top);
+      lead.setAttribute('stroke', '#E3B8B0');
+      lead.setAttribute('stroke-width', '1.2');
+      quotesG.appendChild(lead);
+
+      const rect = document.createElementNS(NS, 'rect');
+      rect.setAttribute('x', cx - w / 2); rect.setAttribute('y', top);
+      rect.setAttribute('width', w); rect.setAttribute('height', h);
+      rect.setAttribute('rx', '5');
+      rect.setAttribute('fill', '#FBEDEA');
+      rect.setAttribute('stroke', '#D9A79D');
+      rect.setAttribute('stroke-width', '1');
+      quotesG.appendChild(rect);
+
+      const t = document.createElementNS(NS, 'text');
+      t.setAttribute('x', cx);
+      t.setAttribute('y', top + padY + fs);
+      t.setAttribute('text-anchor', 'middle');
+      t.setAttribute('font-size', String(fs));
+      t.setAttribute('fill', '#8E2B21');
+      lines.forEach((l, li) => {
+        const sp = document.createElementNS(NS, 'tspan');
+        sp.setAttribute('x', cx);
+        sp.setAttribute('dy', li === 0 ? '0' : String(lh));
+        sp.textContent = l;
+        t.appendChild(sp);
+      });
+      quotesG.appendChild(t);
+    });
+  }
+
+  btnQuotes.addEventListener('click', () => {
+    quotesOn = !quotesOn;
+    btnQuotes.classList.toggle('on', quotesOn);
+    btnQuotes.textContent = quotesOn ? '收起红头的话' : '显示红头说的话';
+    buildQuotes();
+  });
+
+  document.getElementById('btnReset').addEventListener('click', () => {
+    if (!confirm('重新开始会清掉刚才的选择，确定吗？')) return;
+    state.fill(null);
+    quotesOn = false;
+    btnQuotes.classList.remove('on');
+    btnQuotes.textContent = '显示红头说的话';
+    quotesG.innerHTML = '';
+    chartWrap.classList.remove('on');
+    document.getElementById('line').setAttribute('points', '');
+    document.getElementById('line').style.opacity = '0';
+    document.getElementById('dots').innerHTML = '';
+    document.getElementById('labels').innerHTML = '';
+    renderCards();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  renderCards();
+
+  /* 校验钩子（不影响课堂使用） */
+  window.__tool = {
+    pickAll() { SEGMENTS.forEach((s, i) => choose(i, s.options[0][0], cardsBox.children[i])); },
+    showChart() { btnShow.disabled = false; btnShow.click(); },
+    quotes(on) { if (on && !quotesOn) { btnQuotes.click(); } else if (!on && quotesOn) { btnQuotes.click(); } },
+    state() { return { red: state.map(s => s && s.emo), quotesOn: quotesOn }; }
+  };
+</script>
+</body>
+</html>

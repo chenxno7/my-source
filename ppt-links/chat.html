@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>黄头找红头聊天 · 教师投屏版</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: #ededed;
+    font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+    overflow: hidden;
+  }
+
+  /* ------------------------------------------------------------------
+     整页弹性布局：聊天区占满剩余高度，任务卡从下方"长"出来。
+     两者互相让位，不会互相遮挡，也不会被裁切。
+     所有字号/间距都跟着 --fs 走，--fs 由脚本按真实空间反推。
+     ------------------------------------------------------------------ */
+  .shell {
+    height: 100%;
+    max-width: min(760px, 94vw);
+    margin: 0 auto;
+    padding: clamp(6px, 1.6vh, 20px) 0;
+    display: flex;
+    flex-direction: column;
+    gap: clamp(6px, 1.2vh, 14px);
+  }
+
+  .chat-area {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    justify-content: center;
+  }
+
+  .phone {
+    --fs: 22px;                 /* 基准字号，脚本会覆盖 */
+    width: min(60vh, 100%);
+    height: 100%;
+    background: #fff;
+    border-radius: calc(var(--fs) * 1.1);
+    box-shadow: 0 14px 44px rgba(0,0,0,.15);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ---------- 头部 ---------- */
+  .chat-header {
+    background: #ededed;
+    padding: calc(var(--fs) * 0.42) calc(var(--fs) * 0.8);
+    display: flex; align-items: center;
+    border-bottom: 1px solid #d9d9d9;
+    flex-shrink: 0;
+  }
+  .chat-header .back { font-size: var(--fs); color: #07c160; width: 1.5em; }
+  .chat-header .title {
+    flex: 1; text-align: center; color: #1a1a1a;
+    font-size: calc(var(--fs) * 0.86); font-weight: 600;
+  }
+  .chat-header .more { font-size: var(--fs); color: #1a1a1a; opacity: .55; width: 1.5em; text-align: right; }
+
+  /* ---------- 消息区 ---------- */
+  .chat-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    background: #ededed;
+    padding: calc(var(--fs) * 0.55) calc(var(--fs) * 0.72);
+    display: flex; flex-direction: column;
+    gap: calc(var(--fs) * 0.42);
+    /* 字号由脚本按真实空间反推，正常情况必然放得下；
+       这里的滚动只是极端小窗口下的安全网，滚动条已隐藏 */
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .chat-body::-webkit-scrollbar { display: none; }
+
+  .time-tag {
+    text-align: center; color: #b0b0b0;
+    font-size: calc(var(--fs) * 0.6);
+    padding: calc(var(--fs) * 0.16) 0;
+    opacity: 0; transition: opacity .45s;
+  }
+  .time-tag.show { opacity: 1; }
+
+  .msg-row {
+    display: flex; align-items: flex-start;
+    gap: calc(var(--fs) * 0.46);
+    opacity: 0; transform: translateY(0.5em);
+    transition: opacity .35s ease, transform .35s ease;
+  }
+  .msg-row.show { opacity: 1; transform: translateY(0); }
+  .msg-row.right { flex-direction: row-reverse; }
+
+  .avatar {
+    width: calc(var(--fs) * 1.7);
+    height: calc(var(--fs) * 1.7);
+    border-radius: 50%; flex-shrink: 0;
+  }
+  .msg-row.left .avatar { background: #f5c518; }
+  .msg-row.right .avatar { background: #e02d2d; }
+
+  .bubble {
+    max-width: 78%;
+    padding: calc(var(--fs) * 0.42) calc(var(--fs) * 0.62);
+    font-size: var(--fs);
+    line-height: 1.5; color: #1a1a1a;
+    border-radius: calc(var(--fs) * 0.34);
+    box-shadow: 0 1px 2px rgba(0,0,0,.06);
+    user-select: none;
+  }
+  .msg-row.left .bubble { background: #fff; border-top-left-radius: 2px; }
+  .msg-row.right .bubble { background: #95ec69; border-top-right-radius: 2px; }
+
+  .typing { display: inline-flex; gap: calc(var(--fs) * 0.16); align-items: center; height: 1em; }
+  .typing i {
+    width: calc(var(--fs) * 0.15); height: calc(var(--fs) * 0.15);
+    border-radius: 50%; background: #b5b5b5;
+    animation: blink 1.2s infinite;
+  }
+  .typing i:nth-child(2) { animation-delay: .2s; }
+  .typing i:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%,60%,100% { opacity: .3; } 30% { opacity: 1; } }
+
+  /* ---------- 控制条 / 页脚 ---------- */
+  .ctrl-bar {
+    background: #ededed;
+    padding: calc(var(--fs) * 0.32) calc(var(--fs) * 0.7);
+    display: flex; justify-content: center;
+    gap: calc(var(--fs) * 0.5); flex-wrap: wrap;
+    border-top: 1px solid #e0e0e0; flex-shrink: 0;
+  }
+  .ctrl-bar button {
+    background: #fff; border: 1px solid #d0d0d0;
+    padding: calc(var(--fs) * 0.26) calc(var(--fs) * 0.8);
+    border-radius: 2em; color: #555; cursor: pointer;
+    font-size: calc(var(--fs) * 0.66);
+    font-family: inherit;
+  }
+  .ctrl-bar button:hover { background: #f2f2f2; }
+  .ctrl-bar .mute-btn.muted { background: #e74c3c; color: #fff; border-color: #e74c3c; }
+
+  .chat-footer {
+    background: #ededed;
+    padding: 0 calc(var(--fs) * 0.7) calc(var(--fs) * 0.5);
+    text-align: center; color: #9a9a9a;
+    font-size: calc(var(--fs) * 0.6);
+    flex-shrink: 0;
+  }
+
+  /* ---------- 任务卡 ---------- */
+  .task-card {
+    flex: 0 0 auto;
+    max-height: 0;
+    opacity: 0;
+    overflow: hidden;
+    transition: max-height .45s ease, opacity .35s ease;
+  }
+  .task-card.show { opacity: 1; }
+
+  .tc-inner {
+    position: relative;
+    background: #fff;
+    border-left: 7px solid #07c160;
+    border-radius: 14px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.13);
+    padding: clamp(10px, 1.7vh, 20px) clamp(14px, 2.2vh, 26px);
+  }
+  .tc-label {
+    font-size: clamp(11px, 1.4vh, 14px);
+    font-weight: 700; letter-spacing: 2px; color: #07c160;
+  }
+  .tc-title {
+    font-size: clamp(17px, 2.7vh, 28px);
+    font-weight: 700; color: #1a1a1a; margin-top: .15em; line-height: 1.35;
+  }
+  .tc-sub {
+    font-size: clamp(12px, 1.85vh, 19px);
+    color: #444; margin-top: .3em; line-height: 1.5;
+  }
+  .tc-tips { margin-top: .6em; display: flex; flex-wrap: wrap; gap: clamp(5px, .9vh, 9px); }
+  .tc-tips span {
+    background: #f2f8f3; color: #2f6b45;
+    font-size: clamp(11px, 1.6vh, 16px);
+    padding: .32em .85em; border-radius: 2em;
+  }
+  .tc-close {
+    position: absolute; top: 6px; right: 10px;
+    background: none; border: none; cursor: pointer;
+    font-size: clamp(15px, 2vh, 21px); color: #c4c4c4; line-height: 1;
+    font-family: inherit;
+  }
+  .tc-close:hover { color: #888; }
+</style>
+</head>
+<body>
+
+<div class="shell">
+
+  <div class="chat-area">
+    <div class="phone" id="phone">
+      <div class="chat-header">
+        <span class="back">‹</span>
+        <span class="title">黄头</span>
+        <span class="more">⋯</span>
+      </div>
+
+      <div class="chat-body" id="chatBody">
+        <div class="time-tag" id="timeTag">上午 8:40</div>
+
+        <div class="msg-row left">
+          <div class="avatar"></div>
+          <div class="bubble">红头，你在吗？</div>
+        </div>
+
+        <div class="msg-row right">
+          <div class="avatar"></div>
+          <div class="bubble">在呢！怎么啦？</div>
+        </div>
+
+        <div class="msg-row left">
+          <div class="avatar"></div>
+          <div class="bubble">我看见你发的朋友圈了！你刚刚去哪儿了？</div>
+        </div>
+
+        <div class="msg-row right">
+          <div class="avatar"></div>
+          <div class="bubble">别提了……我现在想起来，腿都还发软。</div>
+        </div>
+
+        <div class="msg-row right">
+          <div class="avatar"></div>
+          <div class="bubble">我……我从哪儿说起呀……</div>
+        </div>
+
+        <div class="msg-row right">
+          <div class="avatar"></div>
+          <div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div>
+        </div>
+
+        <div class="msg-row left">
+          <div class="avatar"></div>
+          <div class="bubble">别急别急，你慢慢说，我听着呢。</div>
+        </div>
+
+        <div class="msg-row left">
+          <div class="avatar"></div>
+          <div class="bubble">那你从头讲吧——到底发生什么事了？</div>
+        </div>
+      </div>
+
+      <div class="ctrl-bar">
+        <button id="btnReplay">重新播放</button>
+        <button id="btnShowAll">全部显示</button>
+        <button id="btnMute" class="mute-btn">音效：开</button>
+      </div>
+
+      <div class="chat-footer">黄头是红头的新邻居，它只看见那条朋友圈，别的什么都不知道。</div>
+    </div>
+  </div>
+
+  <!-- 聊天结束后自动展开；可常驻屏幕，供学生复述时参照 -->
+  <div class="task-card" id="taskCard">
+    <div class="tc-inner">
+      <button class="tc-close" id="tcClose" title="收起">×</button>
+      <div class="tc-label">任 务</div>
+      <div class="tc-title">替红头，回复黄头</div>
+      <div class="tc-sub">红头说不下去了。黄头什么都不知道，请你替红头，把这段旅程从头讲给它听。</div>
+      <div class="tc-tips">
+        <span>① 说清路线：先……接着……然后……最后……</span>
+        <span>② 说出心情</span>
+        <span>③ 讲出道理：牛肚子里为什么能出来</span>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ============================================================
+   0. 元素
+   ============================================================ */
+var phone    = document.getElementById('phone');
+var chatBody = document.getElementById('chatBody');
+var taskCard = document.getElementById('taskCard');
+var timeTag  = document.getElementById('timeTag');
+var messages = [];
+
+/* ============================================================
+   1. 自动适配字号
+   规则：所有尺寸都由 --fs 推导。脚本二分查找"能完整放进聊天区"
+   的最大 --fs，因此窗口多大、任务卡有没有展开，都不会被裁切。
+   ============================================================ */
+var FS_MIN = 10, FS_MAX = 34;
+
+function fits(fs) {
+  phone.style.setProperty('--fs', fs + 'px');
+  /* 读数会强制一次重排，从而拿到该字号下的真实需求高度 */
+  return chatBody.scrollHeight <= chatBody.clientHeight + 0.5;
+}
+
+function autofit() {
+  var lo = FS_MIN, hi = FS_MAX, best = FS_MIN;
+
+  if (fits(hi)) { return; }          /* 最大字号都放得下，就用最大的 */
+
+  for (var i = 0; i < 7; i++) {
+    var mid = (lo + hi) / 2;
+    if (fits(mid)) { best = mid; lo = mid; }
+    else { hi = mid; }
+  }
+  phone.style.setProperty('--fs', best.toFixed(1) + 'px');
+}
+
+/* ============================================================
+   2. 音效：只在"消息出现"时响一声，营造聊天室的感觉
+      页面其它位置的点击只做一次静默解锁，不出声
+   ============================================================ */
+var audioCtx = null, isMuted = false;
+
+function getCtx() {
+  if (audioCtx) return audioCtx;
+  try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+  return audioCtx;
+}
+
+function unlockAudio() {
+  var ctx = getCtx();
+  if (ctx && ctx.state === 'suspended') ctx.resume().catch(function () {});
+}
+document.addEventListener('pointerdown', unlockAudio, true);
+window.addEventListener('load', unlockAudio);
+
+function playDing() {
+  if (isMuted) return;
+  var ctx = getCtx();
+  if (!ctx) return;
+  if (ctx.state === 'suspended') ctx.resume().catch(function () {});
+  if (ctx.state !== 'running') return;
+
+  var now = ctx.currentTime;
+  try {
+    var osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1180, now);
+    osc.frequency.exponentialRampToValueAtTime(820, now + 0.08);
+    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc.start(now); osc.stop(now + 0.14);
+  } catch (e) {}
+}
+
+document.getElementById('btnMute').addEventListener('click', function () {
+  isMuted = !isMuted;
+  this.textContent = isMuted ? '音效：关' : '音效：开';
+  this.classList.toggle('muted', isMuted);
+  if (!isMuted) unlockAudio();
+});
+
+/* ============================================================
+   3. 任务卡：按内容实测高度展开 / 收起
+   ============================================================ */
+function openCard() {
+  taskCard.classList.add('show');
+  taskCard.style.maxHeight = taskCard.scrollHeight + 'px';
+  autofit();                       /* 聊天区变矮了，重新配一次字号 */
+}
+
+function closeCard() {
+  taskCard.style.maxHeight = '0px';
+  taskCard.classList.remove('show');
+  autofit();
+}
+
+document.getElementById('tcClose').addEventListener('click', closeCard);
+
+window.addEventListener('resize', function () {
+  if (taskCard.classList.contains('show')) {
+    taskCard.style.maxHeight = taskCard.scrollHeight + 'px';
+  }
+  autofit();
+});
+
+/* ============================================================
+   4. 聊天逐条显示
+   ============================================================ */
+var INTERVAL = 1500;
+var timers = [];
+
+function clearTimers() {
+  timers.forEach(function (t) { clearTimeout(t); });
+  timers = [];
+}
+function later(fn, delay) { timers.push(setTimeout(fn, delay)); }
+
+function startChat() {
+  clearTimers();
+  closeCard();
+  messages.forEach(function (m) { m.classList.remove('show'); });
+  timeTag.classList.remove('show');
+
+  later(function () { timeTag.classList.add('show'); }, 300);
+
+  var delay = 800;
+  messages.forEach(function (m) {
+    later(function () { m.classList.add('show'); playDing(); }, delay);
+    delay += INTERVAL;
+  });
+
+  later(openCard, delay + 700);
+}
+
+function showAll() {
+  clearTimers();
+  messages.forEach(function (m) { m.classList.add('show'); });
+  timeTag.classList.add('show');
+  openCard();
+}
+
+document.getElementById('btnReplay').addEventListener('click', startChat);
+document.getElementById('btnShowAll').addEventListener('click', showAll);
+
+window.addEventListener('load', function () {
+  messages = Array.prototype.slice.call(document.querySelectorAll('.msg-row'));
+  autofit();
+  setTimeout(startChat, 700);
+});
+</script>
+</body>
+</html>
